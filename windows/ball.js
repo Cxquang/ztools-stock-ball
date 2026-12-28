@@ -1,4 +1,4 @@
-/* 悬浮球页面逻辑：整体持仓盈亏显示 + 数据轮播 + 拖动 + 右键菜单 */
+/* 悬浮球页面逻辑：自选股综合涨跌幅显示 + 拖动 + 右键菜单 */
 (function () {
   'use strict';
   var S = window.services || {};
@@ -10,10 +10,7 @@
   var elBadge = document.getElementById('badge');
 
   var settings = { ballSize: 72, ballOpacity: 0.95, ballMode: 'profit', showName: true, refreshSec: 5, rotateSec: 4 };
-  var posSummary = null;
   var quotes = [];
-  var cursor = 0;
-  var profitSubMode = 0; // 0: 盈亏率 (如 +3.45%), 1: 今日盈亏 (如 今 +120), 2: 总市值 (如 市 4.5万)
   var failCount = 0;
   var menuOpen = false;
   var isDragging = false;   // 指针按下期间为 true：抑制重排（fitText 是同步布局，正是卡顿感来源之一）
@@ -32,6 +29,10 @@
   function fmtPct(v) {
     if (v === null || v === undefined || isNaN(v)) return '--';
     return Math.abs(v).toFixed(2) + '%';
+  }
+  function fmtSignedPct(v) {
+    if (v === null || v === undefined || isNaN(v)) return '--';
+    return (v > 0 ? '+' : (v < 0 ? '-' : '')) + Math.abs(v).toFixed(2) + '%';
   }
   function fmtPrice(v) {
     if (v === null || v === undefined || isNaN(v)) return '--';
@@ -68,8 +69,8 @@
     return isFinite(n) ? n : null;
   }
 
-  function updateHoverTitle() {
-    if (!ball || isDragging) return;
+  /** 全部自选股：列表项 + 等权平均涨跌幅（无有效行情的股票不计入平均） */
+  function watchlistStats() {
     var watchlist = [];
     try {
       watchlist = (S.watchlist && typeof S.watchlist.get === 'function' && S.watchlist.get()) || [];
@@ -80,15 +81,18 @@
     });
     var seenCodes = Object.create(null);
     var items = [];
+    var sum = 0, n = 0;
     watchlist.forEach(function (w, idx) {
       if (!w || !w.code || seenCodes[w.code]) return;
       seenCodes[w.code] = true;
       var q = quoteByCode[w.code] || {};
+      var pct = hoverNumber(q.pct !== undefined ? q.pct : q.change_percent);
+      if (pct !== null) { sum += pct; n += 1; }
       items.push({
         code: w.code,
         name: w.name || q.watchName || q.name || w.code,
         price: q.price,
-        pct: hoverNumber(q.pct !== undefined ? q.pct : q.change_percent),
+        pct: pct,
         idx: idx
       });
     });
@@ -98,12 +102,20 @@
       if (bp !== ap) return bp - ap;
       return a.idx - b.idx;
     });
-    var lines = ['自选 · 共 ' + items.length + ' 只'];
+    return { items: items, avg: n ? sum / n : null, count: n };
+  }
+
+  function updateHoverTitle() {
+    if (!ball || isDragging) return;
+    var stats = watchlistStats();
+    var items = stats.items;
+    var head = '自选 · 共 ' + items.length + ' 只';
+    if (stats.avg !== null) head += ' · 综合 ' + fmtSignedPct(stats.avg);
+    var lines = [head];
     if (!items.length) lines.push('暂无自选股');
     items.forEach(function (item) {
       var price = hoverNumber(item.price);
-      var pctText = item.pct === null ? '--' :
-        (item.pct > 0 ? '+' : (item.pct < 0 ? '-' : '')) + Math.abs(item.pct).toFixed(2) + '%';
+      var pctText = item.pct === null ? '--' : fmtSignedPct(item.pct);
       lines.push((item.name || item.code) + '（' + item.code + '）  ' + pctText + '  现价 ' +
         (price !== null && price > 0 ? fmtPrice(price) : '--'));
     });
@@ -160,40 +172,17 @@
   function render() {
     if (isDragging) { needRender = true; return; } // 拖动中不重建 DOM，松手再补
     updateHoverTitle();
-    var hasPositions = posSummary && posSummary.count > 0;
-
-    if (hasPositions) {
-      // 用户核心需求：悬浮球里面只显示今天的涨跌，盈利为红，亏损为绿
-      var todayPl = posSummary.todayProfitLoss || 0;
-      var todayRate = posSummary.todayProfitLossRate;
-      if (todayRate === undefined || todayRate === null || isNaN(todayRate)) {
-        var prevMv = (posSummary.totalMarketValue || 0) - todayPl;
-        todayRate = prevMv > 0 ? (todayPl / prevMv) * 100 : null;
-      }
-
-      // 幂等渲染：数据没变化时一个 DOM 都不碰（textContent 赋值本身就会弄脏布局）
-      setBallClass(todayPl > 0 ? 'profit' : (todayPl < 0 ? 'loss' : 'flat'));
-      setText(elMain, fmtProfit(todayPl));
-      setText(elSub, (todayRate !== null && !isNaN(todayRate)) ? fmtPct(todayRate) : '今日盈亏');
-      setBadgeH(failCount < 2);
-      fitText();
-      return;
-    }
-
-    // 备用：无持仓时显示自选股当天涨跌
-    var q = current() || (quotes && quotes[0]);
-    if (!q) {
+    var stats = watchlistStats();
+    var avg = stats.avg;
+    if (avg === null) {
       setBallClass('flat');
-      setText(elMain, '0');
-      setText(elSub, '今日盈亏');
-      setBadgeH(failCount < 2);
-      fitText();
-      return;
+      setText(elMain, '--');
+      setText(elSub, '自选综合');
+    } else {
+      setBallClass(avg > 0 ? 'profit' : (avg < 0 ? 'loss' : 'flat'));
+      setText(elMain, fmtSignedPct(avg));
+      setText(elSub, '自选综合');
     }
-    var chg = q.change !== undefined && q.change !== null ? q.change : (q.price !== null && q.prevClose ? q.price - q.prevClose : 0);
-    setBallClass(chg > 0 ? 'profit' : (chg < 0 ? 'loss' : 'flat'));
-    setText(elMain, fmtProfit(chg));
-    setText(elSub, fmtPct(q.pct));
     setBadgeH(failCount < 2);
     fitText();
   }
@@ -212,31 +201,19 @@
     return refreshPending;
   }
   function refreshImpl() {
-    // 两条子链路都在内部兜底（reject 被吃掉变 null/[]），外层 Promise.all 永不 reject；
-    // 失败必须靠 anyFail 标记传出来，否则 failCount 恒 0，断网徽标与退避重试永不生效
+    // 悬浮球只依赖自选股行情；失败靠 anyFail 标记驱动断网徽标与退避重试
     var anyFail = false;
-    var pPos = Promise.resolve().then(function () {
-      return (S.positions && S.positions.get) ? S.positions.get() : null;
-    }).then(function (pos) {
-      if (pos) {
-        posSummary = pos;
-        render();
-      }
-      return pos;
-    }).catch(function () { anyFail = true; return null; });
-
     var pQuotes = Promise.resolve().then(function () {
       return S.quotes ? S.quotes() : [];
     }).then(function (list) {
       if (Array.isArray(list)) {
         quotes = list.filter(function (x) { return x && x.code; });
-        if (cursor >= quotes.length) cursor = 0;
         render();
       }
       return list;
     }).catch(function () { anyFail = true; return []; });
 
-    return Promise.all([pPos, pQuotes]).then(function (res) {
+    return pQuotes.then(function (list) {
       if (anyFail) {
         failCount += 1;
       } else {
@@ -244,7 +221,7 @@
         lastOkAt = Date.now();
       }
       render();
-      return res;
+      return list;
     }).catch(function () {
       failCount += 1;
       render();
@@ -269,14 +246,8 @@
   }
 
   function nextStock(delta) {
-    if (posSummary && posSummary.count > 0 && settings.ballMode !== 'watchlist') {
-      // 保持固定显示今日涨跌
-      refresh().catch(function () {});
-      return;
-    }
-    if (!quotes.length) return;
-    cursor = (cursor + delta + quotes.length) % quotes.length;
-    render();
+    // 悬浮球固定显示自选股综合涨跌幅，滚轮只触发刷新
+    refresh().catch(function () {});
   }
 
   /* ---------------- 拖动 / 双击 ---------------- */
@@ -503,13 +474,7 @@
     try { s = (S.settings && S.settings.get()) || {}; } catch (e) { s = {}; }
     applySettings(s);
 
-    // 0毫秒即时呈现本地持仓与自选股缓存，绝不等待远程网络
-    try {
-      if (S.positions && typeof S.positions.getLocal === 'function') {
-        posSummary = S.positions.getLocal();
-      }
-    } catch (e) {}
-
+    // 0毫秒即时呈现本地自选股缓存，绝不等待远程网络
     try {
       if (S.quotes && typeof S.quotes.getLocal === 'function') {
         var localQuotes = S.quotes.getLocal();
