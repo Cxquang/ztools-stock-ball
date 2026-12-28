@@ -15,7 +15,7 @@ const market = require('./lib/market.js');
 const storeModule = require('./lib/store.js');
 
 const CH = 'sb:cmd';
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const HEARTBEAT_FRESH_MS = 15000;
 const BALL_PAD = 6;          // 球窗口四周留白（放光晕，别裁掉阴影）
 const MENU_W = 152;
@@ -1260,7 +1260,12 @@ function showBallInactive(win) {
   safe(() => {
     if (!alive(win)) return;
     if (typeof win.setAlwaysOnTop === 'function') {
-      try { win.setAlwaysOnTop(true, 'floating'); } catch (e) { win.setAlwaysOnTop(true); }
+      // Windows 下用 screen-saver 层级，尽量压过任务栏与其他置顶窗口
+      try { win.setAlwaysOnTop(true, 'screen-saver'); }
+      catch (e) { try { win.setAlwaysOnTop(true, 'floating'); } catch (e2) { win.setAlwaysOnTop(true); } }
+    }
+    if (typeof win.setVisibleOnAllWorkspaces === 'function') {
+      try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch (e) { /* ignore */ }
     }
     if (typeof win.showInactive === 'function') win.showInactive();
     else if (typeof win.show === 'function') win.show();
@@ -1855,6 +1860,18 @@ if (IS_HOST) {
   };
 
   if (ROLE === 'ball') {
+    // 置顶保活：部分宿主显示主窗口/其他置顶应用会把球压下去，定时重新声明最高置顶层级并 moveTop
+    function assertBallOnTop() {
+      try { selfWindowCall('setAlwaysOnTop', [true, 'screen-saver']); }
+      catch (e) { try { selfWindowCall('setAlwaysOnTop', [true, 'floating']); } catch (e2) { /* ignore */ } }
+      try { selfWindowCall('setVisibleOnAllWorkspaces', [true, { visibleOnFullScreen: true }]); } catch (e) { /* ignore */ }
+      try { selfWindowCall('moveTop', []); } catch (e) { /* ignore */ }
+    }
+    setTimeout(assertBallOnTop, 150);
+    setTimeout(assertBallOnTop, 600);
+    setInterval(assertBallOnTop, 1500);
+    window.addEventListener('focus', assertBallOnTop);
+    window.addEventListener('blur', () => setTimeout(assertBallOnTop, 120));
     // 球一启动就写心跳，好让下次进入插件时知道桌上已经有球了
     store.setHeartbeat({ id: safe(() => Z.getWebContentsId(), null), role: 'ball' });
     let lastHeartbeatAt = Date.now();
