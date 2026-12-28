@@ -126,7 +126,7 @@
         return list;
       }).catch(function () { anyFail = true; return []; });
 
-    // 3. 大盘四大指数（拿到立刻更新顶部指数横幅）
+    // 3. 大盘指数（拿到立刻更新顶部指数横幅）
     var ixP = safeCall(function () { return S.indexes ? S.indexes(fOpts) : Promise.resolve([]); })
       .then(function (indexes) {
         if (indexes && indexes.length) {

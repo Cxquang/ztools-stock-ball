@@ -15,7 +15,7 @@ const market = require('./lib/market.js');
 const storeModule = require('./lib/store.js');
 
 const CH = 'sb:cmd';
-const VERSION = '1.0.7';
+const VERSION = '1.0.8';
 const HEARTBEAT_FRESH_MS = 15000;
 const BALL_PAD = 6;          // 球窗口四周留白（放光晕，别裁掉阴影）
 const MENU_W = 152;
@@ -794,13 +794,16 @@ const services = {
   calculateFees: (tx, s) => store.calculateFees(tx, s),
 
   indexes: async (opts) => {
-    if (offSessionGate(opts, 'I')) return store.getLatestIndexes() || []; // 非交易时段已拉过 → 吃缓存
+    const idxCount = (market.INDEX_LIST || []).length;
+    const isComplete = (list) => Array.isArray(list) && list.length >= idxCount;
+    const cachedIdx = store.getLatestIndexes() || [];
+    if (isComplete(cachedIdx) && offSessionGate(opts, 'I')) return cachedIdx; // 非交易时段已拉过 → 吃缓存
     // 指数单独协调，不能被慢个股请求拖住，也不能提前清除个股的在途标记。
     function freshIndexes() {
       const st = store.getQuoteStamp() || {};
       if (!st.idxAt || (Date.now() - st.idxAt) >= sharedFreshMs()) return null;
       const cached = store.getLatestIndexes();
-      return cached.length ? cached : null;
+      return isComplete(cached) ? cached : null;
     }
     if (!(opts && opts.force)) {
       let hit = freshIndexes();
@@ -833,6 +836,7 @@ const services = {
     }
     return list;
   },
+  marketOverview: (opts) => market.marketOverview({ proxy: proxyOf(opts) }),
   trend: (code, opts) => market.trend(code, { proxy: proxyOf(opts) }),
   detail: (code, opts) => market.detail(code, { proxy: proxyOf(opts) }),
   // K线（klt=5 当日分钟K / klt=101 历史日K）：用户点开图表才拉，不做非交易时段闸门

@@ -107,25 +107,37 @@
     <!-- 2. 自选行情视图 -->
     <section id="viewWatchlist" hidden>
       <div id="indexes" class="indexes"></div>
-      <div class="groupBar">
-        <div id="groupTabs" class="groupTabs"></div>
-        <button id="btnAddGroup" class="btnNewGroup" title="新建自选分组">+ 分组</button>
-      </div>
-      <div class="listWrap">
-        <div id="stockListHeader" class="stockListHeader">
-          <div class="colNm">股票名称 / 代码</div>
-          <div class="colPx sortable" id="sortWatchlistPx" title="按最新价排序（从高到低 / 从低到高）">
-            最新价 <span id="sortPxIcon" class="sortIcon">↕</span>
+      <div class="wlBody">
+        <aside id="marketStats" class="marketStats" aria-label="市场涨跌与成交额统计">
+          <div class="msItem"><span class="msLabel">上涨</span><span id="msUp" class="msVal up">--</span></div>
+          <div class="msItem"><span class="msLabel">平盘</span><span id="msFlat" class="msVal flat">--</span></div>
+          <div class="msItem"><span class="msLabel">下跌</span><span id="msDown" class="msVal down">--</span></div>
+          <div class="msItem"><span class="msLabel">成交额</span><span id="msAmount" class="msVal">--</span></div>
+          <div class="msItem"><span class="msLabel" id="msDeltaLabel">缩量</span><span id="msDelta" class="msVal">--</span></div>
+          <div class="msItem"><span class="msLabel">昨成交</span><span id="msPrevAmount" class="msVal">--</span></div>
+        </aside>
+        <div class="wlMain">
+          <div class="groupBar">
+            <div id="groupTabs" class="groupTabs"></div>
+            <button id="btnAddGroup" class="btnNewGroup" title="新建自选分组">+ 分组</button>
           </div>
-          <div class="colPct sortable" id="sortWatchlistPct" title="按涨跌幅排序（涨幅优先 / 跌幅优先）">
-            涨跌幅 <span id="sortPctIcon" class="sortIcon">↕</span>
+          <div class="listWrap">
+            <div id="stockListHeader" class="stockListHeader">
+              <div class="colNm">股票名称 / 代码</div>
+              <div class="colPx sortable" id="sortWatchlistPx" title="按最新价排序（从高到低 / 从低到高）">
+                最新价 <span id="sortPxIcon" class="sortIcon">↕</span>
+              </div>
+              <div class="colPct sortable" id="sortWatchlistPct" title="按涨跌幅排序（涨幅优先 / 跌幅优先）">
+                涨跌幅 <span id="sortPctIcon" class="sortIcon">↕</span>
+              </div>
+              <div class="colOps">操作</div>
+            </div>
+            <div id="stockList" class="stockList"></div>
+            <div id="wlEmpty" class="empty" hidden>
+              <p style="font-size:15px;font-weight:600;color:#fff;">自选股是空的</p>
+              <p class="muted">在下方输入股票代码、拼音或名称添加自选，随时关注大盘与个股行情</p>
+            </div>
           </div>
-          <div class="colOps">操作</div>
-        </div>
-        <div id="stockList" class="stockList"></div>
-        <div id="wlEmpty" class="empty" hidden>
-          <p style="font-size:15px;font-weight:600;color:#fff;">自选股是空的</p>
-          <p class="muted">在下方输入股票代码、拼音或名称添加自选，随时关注大盘与个股行情</p>
         </div>
       </div>
       <div class="searchBar">

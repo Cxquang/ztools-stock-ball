@@ -11,6 +11,7 @@
   var watchlist = [];
   var quoteMap = {};
   var idxList = [];
+  var marketOverviewData = null;
   var lastUpdate = 0;
   var failCount = 0;
   var refreshTimer = null;
@@ -142,7 +143,7 @@
         return list;
       }).catch(function () { anyFail = true; return []; });
 
-    // 3. 大盘四大指数（拿到立刻更新顶部指数横幅）
+    // 3. 大盘六大指数（拿到立刻更新顶部指数横幅）
     var ixP = safeCall(function () { return S.indexes ? S.indexes(fOpts) : Promise.resolve([]); })
       .then(function (indexes) {
         if (indexes && indexes.length) {
@@ -152,10 +153,22 @@
         return indexes;
       }).catch(function () { anyFail = true; return []; });
 
+    // 4. 自选行情页左侧市场涨跌/成交额统计（仅自选页打开时拉取）
+    var moP = activeTab === 'watchlist'
+      ? safeCall(function () { return S.marketOverview ? S.marketOverview(fOpts) : Promise.resolve(null); })
+        .then(function (mo) {
+          if (mo) {
+            marketOverviewData = mo;
+            renderMarketOverview();
+          }
+          return mo;
+        }).catch(function () { return null; })
+      : Promise.resolve(null);
+
     // 列表和数量先用本地数据，清仓行情只在该页打开时后台更新。
     var clP = refreshClosedPositions(fOpts).catch(function () { anyFail = true; return []; });
 
-    return Promise.all([posP, qP, ixP, clP]).then(function () {
+    return Promise.all([posP, qP, ixP, clP, moP]).then(function () {
       if (anyFail) {
         failCount += 1;
       } else {
@@ -191,7 +204,7 @@
     if (Date.now() - lastUpdate >= 1500) refresh().catch(function () {});
   });
 
-  /* ---------------- 状态与四大指数 ---------------- */
+  /* ---------------- 状态与大盘指数 ---------------- */
   function renderStatus() {
     var st = {};
     try { st = S.marketStatus ? S.marketStatus() : { label: '--' }; } catch (e) { st = { label: '--' }; }
@@ -212,10 +225,40 @@
     if (!box) return;
     if (!idxList.length) { setHtml(box, ''); return; }
     setHtml(box, idxList.map(function (i) {
-      return '<div class="idx"><span class="nm">' + esc(i.name) + '</span>' +
-        '<span class="px ' + cls(i.pct) + '">' + fmtPrice(i.price) + '</span>' +
-        '<span class="pc ' + cls(i.pct) + '">' + fmtPct(i.pct) + '</span></div>';
+      var c = cls(i.pct);
+      var chg = (i.change === undefined || i.change === null || isNaN(i.change)) ? null : Number(i.change);
+      var pcText = (chg === null ? '' : fmtChg(chg) + ' ') + fmtPct(i.pct);
+      return '<div class="idx ' + c + '"><span class="nm">' + esc(i.name) + '</span>' +
+        '<span class="px ' + c + '">' + fmtPrice(i.price) + '</span>' +
+        '<span class="pc ' + c + '">' + pcText + '</span></div>';
     }).join(''));
+  }
+
+  function fmtTurnover(v) {
+    if (v === null || v === undefined || isNaN(v)) return '--';
+    var yi = Math.abs(Number(v)) / 1e8;
+    if (yi >= 10000) return (yi / 10000).toFixed(2) + '万亿';
+    if (yi >= 100) return Math.round(yi) + '亿';
+    return yi.toFixed(1) + '亿';
+  }
+
+  function renderMarketOverview() {
+    var m = marketOverviewData || {};
+    var upEl = $('msUp'), flatEl = $('msFlat'), downEl = $('msDown');
+    if (upEl) upEl.textContent = m.up === null || m.up === undefined ? '--' : String(m.up);
+    if (flatEl) flatEl.textContent = m.flat === null || m.flat === undefined ? '--' : String(m.flat);
+    if (downEl) downEl.textContent = m.down === null || m.down === undefined ? '--' : String(m.down);
+    var amtEl = $('msAmount');
+    if (amtEl) amtEl.textContent = fmtTurnover(m.amount);
+    var prevEl = $('msPrevAmount');
+    if (prevEl) prevEl.textContent = fmtTurnover(m.prevAmount);
+    var delta = (m.delta === null || m.delta === undefined || isNaN(m.delta)) ? null : Number(m.delta);
+    var labelEl = $('msDeltaLabel'), deltaEl = $('msDelta');
+    if (labelEl) labelEl.textContent = delta === null ? '缩量' : (delta > 0 ? '放量' : (delta < 0 ? '缩量' : '持平'));
+    if (deltaEl) {
+      deltaEl.textContent = delta === null ? '--' : fmtTurnover(Math.abs(delta));
+      deltaEl.className = 'msVal ' + (delta === null ? '' : (delta > 0 ? 'up' : (delta < 0 ? 'down' : 'flat')));
+    }
   }
 
   /* ---------------- 股票预警提醒 ---------------- */
@@ -839,6 +882,7 @@
         if (refreshPending) refreshClosedPositions().catch(function () {});
       } else if (tab === 'watchlist') {
         renderWatchlist();
+        renderMarketOverview();
       }
       refresh().catch(function () {});
     }
@@ -2933,6 +2977,7 @@
 
     renderGroupTabs();
     renderWatchlist();
+    renderMarketOverview();
     switchTab(initTab);
     updateBallBtnState();
 
