@@ -1,0 +1,48 @@
+{
+  "name": "stock-ball",
+  "pluginName": "股票管家",
+  "title": "股票管家",
+  "description": "实时股票持仓管理、自选行情监控面板与桌面盈利悬浮球",
+  "author": "zhanglei",
+  "homepage": "https://github.com/Cxquang/ztools-stock-ball",
+  "version": "1.0.7",
+  "logo": "logo.png",
+  "main": "index.html",
+  "preload": "preload.js",
+  "platform": [
+    "win32"
+  ],
+  "pluginSetting": {
+    "single": true,
+    "backgroundRunning": true,
+    "height": 600
+  },
+  "features": [
+    {
+      "code": "stock",
+      "explain": "打开股票行情与持仓监控面板",
+      "icon": "logo.png",
+      "cmds": [
+        "股票管家",
+        "stock",
+        "股票",
+        "股票监控",
+        "看盘",
+        "股市",
+        "持仓",
+        "买入",
+        "卖出"
+      ]
+    },
+    {
+      "code": "watchlist",
+      "explain": "打开自选股行情面板",
+      "icon": "logo.png",
+      "cmds": [
+        "自选股",
+        "自选股面板",
+        "行情面板"
+      ]
+    }
+  ]
+}
