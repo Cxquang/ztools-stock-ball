@@ -15,7 +15,7 @@ const market = require('./lib/market.js');
 const storeModule = require('./lib/store.js');
 
 const CH = 'sb:cmd';
-const VERSION = '1.0.9';
+const VERSION = '1.1.0';
 const HEARTBEAT_FRESH_MS = 15000;
 const BALL_PAD = 6;          // 球窗口四周留白（放光晕，别裁掉阴影）
 const MENU_W = 152;

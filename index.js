@@ -2504,6 +2504,29 @@
   }
 
   /* ---------------- 设置面板 ---------------- */
+  function fillBallSourceOptions(selected) {
+    var sel = $('setBallSource');
+    if (!sel) return;
+    var groups = [];
+    try {
+      groups = (S.watchlist && typeof S.watchlist.getGroups === 'function' && S.watchlist.getGroups()) || [];
+    } catch (e) { groups = []; }
+    sel.innerHTML = '';
+    var optAll = document.createElement('option');
+    optAll.value = 'all';
+    optAll.textContent = '全部自选';
+    sel.appendChild(optAll);
+    groups.forEach(function (g) {
+      var opt = document.createElement('option');
+      opt.value = g;
+      opt.textContent = g;
+      sel.appendChild(opt);
+    });
+    var val = selected || 'all';
+    if (val !== 'all' && groups.indexOf(val) < 0) val = 'all';
+    sel.value = val;
+  }
+
   function fillSettings() {
     settings = (S.settings && S.settings.get()) || {};
     if ($('setRefresh')) $('setRefresh').value = String(settings.refreshSec || 5);
@@ -2513,6 +2536,7 @@
     var op = Math.round((settings.ballOpacity !== undefined ? settings.ballOpacity : 0.95) * 100);
     if ($('setOpacity')) $('setOpacity').value = String(op);
     if ($('valOpacity')) $('valOpacity').textContent = op + '%';
+    fillBallSourceOptions(settings.ballSource);
 
     // 开机自动启动：状态来自主机 db（异步填充）
     if ($('setBootAutoStart')) {
@@ -2549,6 +2573,7 @@
         refreshSec: $('setRefresh') ? Number($('setRefresh').value) : 5,
         ballSize: bSizeVal,
         ballOpacity: opVal,
+        ballSource: $('setBallSource') ? $('setBallSource').value : (settings.ballSource || 'all'),
         posColumns: checkedCols
       });
       settings = S.settings.get();
@@ -2752,6 +2777,7 @@
             refreshSec: 5,
             ballSize: 72,
             ballOpacity: 0.95,
+            ballSource: 'all',
             freeFive: true,
             stockCommissionRate: 0.854,
             etfCommissionRate: 0.6,

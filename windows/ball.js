@@ -70,11 +70,26 @@
   }
 
   /** 全部自选股：列表项 + 等权平均涨跌幅（无有效行情的股票不计入平均） */
+  /** 悬浮球综合来源：'all' 或当前存在的自选分组名；分组已不存在时回退全部自选 */
+  function resolveBallSource() {
+    var src = settings.ballSource || 'all';
+    if (!src || src === 'all') return 'all';
+    var groups = [];
+    try {
+      groups = (S.watchlist && typeof S.watchlist.getGroups === 'function' && S.watchlist.getGroups()) || [];
+    } catch (e) { groups = []; }
+    return groups.indexOf(src) >= 0 ? src : 'all';
+  }
+
   function watchlistStats() {
     var watchlist = [];
     try {
       watchlist = (S.watchlist && typeof S.watchlist.get === 'function' && S.watchlist.get()) || [];
     } catch (e) { watchlist = []; }
+    var source = resolveBallSource();
+    if (source !== 'all') {
+      watchlist = watchlist.filter(function (w) { return w && (w.group || '默认') === source; });
+    }
     var quoteByCode = Object.create(null);
     (quotes || []).forEach(function (q) {
       if (q && q.code) quoteByCode[q.code] = q;
@@ -102,17 +117,17 @@
       if (bp !== ap) return bp - ap;
       return a.idx - b.idx;
     });
-    return { items: items, avg: n ? sum / n : null, count: n };
+    return { items: items, avg: n ? sum / n : null, count: n, source: source };
   }
 
   function updateHoverTitle() {
     if (!ball || isDragging) return;
     var stats = watchlistStats();
     var items = stats.items;
-    var head = '自选 · 共 ' + items.length + ' 只';
+    var head = (stats.source === 'all' ? '自选' : stats.source) + ' · 共 ' + items.length + ' 只';
     if (stats.avg !== null) head += ' · 综合 ' + fmtSignedPct(stats.avg);
     var lines = [head];
-    if (!items.length) lines.push('暂无自选股');
+    if (!items.length) lines.push(stats.source === 'all' ? '暂无自选股' : '该分组暂无自选股');
     items.forEach(function (item) {
       var price = hoverNumber(item.price);
       var pctText = item.pct === null ? '--' : fmtSignedPct(item.pct);
@@ -174,14 +189,15 @@
     updateHoverTitle();
     var stats = watchlistStats();
     var avg = stats.avg;
+    var subLabel = stats.source === 'all' ? '自选综合' : stats.source;
     if (avg === null) {
       setBallClass('flat');
       setText(elMain, '--');
-      setText(elSub, '自选综合');
+      setText(elSub, subLabel);
     } else {
       setBallClass(avg > 0 ? 'profit' : (avg < 0 ? 'loss' : 'flat'));
       setText(elMain, fmtSignedPct(avg));
-      setText(elSub, '自选综合');
+      setText(elSub, subLabel);
     }
     setBadgeH(failCount < 2);
     fitText();
@@ -449,7 +465,12 @@
           fitText();
         }
       } else if (c.t === 'settings') {
+        var prevSource = settings.ballSource;
         applySettings(c.settings || (S.settings && S.settings.get()));
+        if (settings.ballSource !== prevSource) {
+          render();
+          refresh().catch(function () {});
+        }
       } else if (c.t === 'menu') {
         menuOpen = !!c.open;
         root.classList.remove('side-left', 'side-right', 'vside-top', 'vside-bottom');
@@ -492,7 +513,8 @@
         var now = (S.settings && S.settings.get()) || {};
         if (now.ballSize !== settings.ballSize || now.ballOpacity !== settings.ballOpacity ||
             now.ballMode !== settings.ballMode || now.refreshSec !== settings.refreshSec ||
-            now.rotateSec !== settings.rotateSec || now.showName !== settings.showName) {
+            now.rotateSec !== settings.rotateSec || now.showName !== settings.showName ||
+            now.ballSource !== settings.ballSource) {
           applySettings(now);
           render();
           loopRefresh();
