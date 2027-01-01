@@ -890,6 +890,9 @@
 
   /* ---------------- 悬浮球控制 ---------------- */
   function isBallAlive() {
+    if (S.host && typeof S.host.isBallVisible === 'function') {
+      try { return !!S.host.isBallVisible(); } catch (e) { /* ignore */ }
+    }
     if (S.host && typeof S.host.isBallAlive === 'function') {
       return S.host.isBallAlive();
     }
@@ -2537,6 +2540,7 @@
     if ($('setOpacity')) $('setOpacity').value = String(op);
     if ($('valOpacity')) $('valOpacity').textContent = op + '%';
     fillBallSourceOptions(settings.ballSource);
+    if ($('setShowBallOnPanel')) $('setShowBallOnPanel').checked = settings.ballShowOnPanel !== false;
 
     // 开机自动启动：状态来自主机 db（异步填充）
     if ($('setBootAutoStart')) {
@@ -2574,6 +2578,7 @@
         ballSize: bSizeVal,
         ballOpacity: opVal,
         ballSource: $('setBallSource') ? $('setBallSource').value : (settings.ballSource || 'all'),
+        ballShowOnPanel: $('setShowBallOnPanel') ? $('setShowBallOnPanel').checked : (settings.ballShowOnPanel !== false),
         posColumns: checkedCols
       });
       settings = S.settings.get();
@@ -2778,6 +2783,7 @@
             ballSize: 72,
             ballOpacity: 0.95,
             ballSource: 'all',
+            ballShowOnPanel: true,
             freeFive: true,
             stockCommissionRate: 0.854,
             etfCommissionRate: 0.6,
@@ -3007,10 +3013,10 @@
     switchTab(initTab);
     updateBallBtnState();
 
-    // 延迟 500ms 唤起桌面悬浮球，确保主窗口完全撑开且稳定持有焦点
+    // 延迟 500ms 按设置唤起桌面悬浮球（若已隐藏且开启「呼出面板时显示悬浮球」则恢复显示）
     setTimeout(function () {
-      if (!isBallAlive() && S.host && typeof S.host.ball === 'function') {
-        S.host.ball('show');
+      if (S.host && typeof S.host.ball === 'function') {
+        S.host.ball('panelShow');
       }
     }, 500);
 

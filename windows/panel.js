@@ -1115,6 +1115,7 @@
     if ($('setOpacity')) $('setOpacity').value = String(op);
     if ($('valOpacity')) $('valOpacity').textContent = op + '%';
     fillBallSourceOptions(settings.ballSource);
+    if ($('setShowBallOnPanel')) $('setShowBallOnPanel').checked = settings.ballShowOnPanel !== false;
     if ($('setOnTop')) $('setOnTop').checked = !!settings.panelOnTop;
 
     var isFreeFive = settings.freeFive !== false;
@@ -1135,6 +1136,7 @@
       ballSize: bSizeVal,
       ballOpacity: opVal,
       ballSource: $('setBallSource') ? $('setBallSource').value : (settings.ballSource || 'all'),
+      ballShowOnPanel: $('setShowBallOnPanel') ? $('setShowBallOnPanel').checked : (settings.ballShowOnPanel !== false),
       panelOnTop: $('setOnTop') ? $('setOnTop').checked : true,
       freeFive: $('setFreeFive') ? $('setFreeFive').checked : true,
       stockCommissionRate: $('setStockComm') ? parseFloat($('setStockComm').value) || 0.854 : 0.854,

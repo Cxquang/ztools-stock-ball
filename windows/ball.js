@@ -134,7 +134,7 @@
       lines.push((item.name || item.code) + '（' + item.code + '）  ' + pctText + '  现价 ' +
         (price !== null && price > 0 ? fmtPrice(price) : '--'));
     });
-    lines.push('双击打开股票插件 · 拖动改变位置');
+    lines.push('双击打开股票插件 · 右键隐藏 · 拖动改变位置');
     // 使用宿主原生悬停提示，可越过小球窗口边界显示完整列表。
     var title = lines.join('\n');
     if (ball.title !== title) ball.title = title;
@@ -439,10 +439,20 @@
     nextStock(e.deltaY > 0 ? 1 : -1);
   });
 
-  // 彻底移除右键菜单
+  // 右键悬浮球：直接隐藏（不弹菜单）
+  function hideBallByUser() {
+    closeMenu();
+    if (S.host && typeof S.host.ball === 'function') S.host.ball('hideWindow');
+  }
+  ball.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    hideBallByUser();
+  });
   window.addEventListener('contextmenu', function (e) {
     e.preventDefault();
     e.stopPropagation();
+    if (ball && (e.target === ball || (ball.contains && ball.contains(e.target)))) hideBallByUser();
   });
   window.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {

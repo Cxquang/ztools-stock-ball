@@ -15,7 +15,7 @@ const market = require('./lib/market.js');
 const storeModule = require('./lib/store.js');
 
 const CH = 'sb:cmd';
-const VERSION = '1.1.1';
+const VERSION = '1.1.2';
 const HEARTBEAT_FRESH_MS = 15000;
 const BALL_PAD = 6;          // 球窗口四周留白（放光晕，别裁掉阴影）
 const MENU_W = 152;
@@ -1235,6 +1235,7 @@ function openBall(force) {
   const s = store.getSettings();
   const size = ballWindowSize(s);
   if (alive(ballWin)) {
+    const wasVisible = safe(() => (typeof ballWin.isVisible === 'function' ? ballWin.isVisible() : true), true);
     const cur = safe(() => ballWin.getBounds(), null);
     if (cur && Number.isFinite(cur.x) && Number.isFinite(cur.y)) {
       const clamped = clampBallPos(cur, cur.width || size);
@@ -1244,6 +1245,9 @@ function openBall(force) {
       }
     }
     showBallInactive(ballWin);
+    if (!wasVisible) {
+      try { toWindow(wcId(ballWin), { t: 'ctl', c: { t: 'wake' } }); } catch (e) { /* ignore */ }
+    }
     return ballWin;
   }
   if (!force) {
@@ -1337,6 +1341,21 @@ function closeBall() {
   store.setHeartbeat({ id: null, role: 'ball', closed: true });
   if (w) toWindow(wcId(w), { t: 'ctl', c: { t: 'die' } });
   if (alive(w)) safe(() => w.close());
+}
+
+/** 右键隐藏：只隐藏窗口，不销毁；下次呼出面板（取决于设置）或手动点悬浮球按钮时恢复 */
+function hideBallWindow() {
+  if (!alive(ballWin)) return;
+  safe(() => {
+    if (typeof ballWin.hide === 'function') ballWin.hide();
+  });
+}
+
+/** 呼出插件面板时按设置决定是否重新显示悬浮球 */
+function panelShowBall() {
+  const s = store.getSettings();
+  if (s.ballShowOnPanel === false) return;
+  openBall(false);
 }
 
 
@@ -1559,6 +1578,8 @@ onHostMsg((msg, senderId) => {
     case 'ball': {
       const action = msg.action || 'show';
       if (action === 'hide') { closeBall(); if (!alive(panelWin)) endPlugin(); }
+      else if (action === 'hideWindow') hideBallWindow();
+      else if (action === 'panelShow') panelShowBall();
       else openBall(true);
       toWindow(senderId, { t: 'ack', for: msg.mid, ok: true });
       return;
@@ -1615,13 +1636,13 @@ if (IS_HOST) {
   function enterMainTab(tab) {
     bootEntered = true;
     expandMainWindow(600);
-    openBall(false);
+    panelShowBall();
     fireCtl({ t: 'cmd', cmd: 'switch-tab', tab: tab || 'positions' });
   }
   function enterBall(action) {
     bootEntered = true;
     expandMainWindow(600);
-    openBall(false);
+    panelShowBall();
     fireCtl({ t: 'cmd', cmd: 'switch-tab', tab: 'positions' });
   }
   function enterPanel(action) {
@@ -1678,9 +1699,15 @@ if (IS_HOST) {
   // 主窗口页面上的按钮也能直接调用
   services.host.showBall = () => openBall(true);
   services.host.isBallAlive = () => alive(ballWin);
+  services.host.isBallVisible = () => {
+    if (!alive(ballWin)) return false;
+    return safe(() => (typeof ballWin.isVisible === 'function' ? ballWin.isVisible() : true), true);
+  };
   services.host.ball = (action) => {
     const act = action || 'show';
     if (act === 'hide') closeBall();
+    else if (act === 'hideWindow') hideBallWindow();
+    else if (act === 'panelShow') panelShowBall();
     else openBall(true);
   };
   services.host.showPanel = () => openPanel(true);
@@ -1862,6 +1889,7 @@ if (IS_HOST) {
   if (ROLE === 'ball') {
     // 置顶保活：部分宿主显示主窗口/其他置顶应用会把球压下去，定时重新声明最高置顶层级并 moveTop
     function assertBallOnTop() {
+      if (document.hidden) return;
       try { selfWindowCall('setAlwaysOnTop', [true, 'screen-saver']); }
       catch (e) { try { selfWindowCall('setAlwaysOnTop', [true, 'floating']); } catch (e2) { /* ignore */ } }
       try { selfWindowCall('setVisibleOnAllWorkspaces', [true, { visibleOnFullScreen: true }]); } catch (e) { /* ignore */ }
