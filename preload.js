@@ -15,7 +15,7 @@ const market = require('./lib/market.js');
 const storeModule = require('./lib/store.js');
 
 const CH = 'sb:cmd';
-const VERSION = '1.1.2';
+const VERSION = '1.1.3';
 const HEARTBEAT_FRESH_MS = 15000;
 const BALL_PAD = 6;          // 球窗口四周留白（放光晕，别裁掉阴影）
 const MENU_W = 152;
@@ -947,6 +947,7 @@ try {
 /* 主窗口（管家）角色                                                  */
 /* ------------------------------------------------------------------ */
 let ballWin = null;
+let ballHiddenByUser = false; // 用户右键隐藏：隐藏期间停止置顶保活与自动重建，直到再次显示
 let panelWin = null;
 let watcher = null;
 let dragState = null;
@@ -1159,27 +1160,37 @@ function startWatcher() {
       if (now - lastWatchAt > 15000) wakeGraceUntil = now + 15000;
       lastWatchAt = now;
       if (ballWin) {
+        const hb = store.getHeartbeat();
+        const hidden = ballHiddenByUser || !!(hb && hb.hidden);
         // ① 通道保活：球的上行（拖动/双击/心跳 ping）全靠 sendTo(hostId)，而 hostId
         //    只能在收到主窗口消息时刷新。主窗口隐藏后若长期不发消息，球的 hostId 一旦
         //    陈旧就再也发不出任何东西（死锁）。这里每 5s 主动推一条 —— 球收到主窗口的
         //    任何消息都会刷新 hostId（ipcRenderer.on 入站自愈），通道无需重建即恢复。
-        if (now - lastKeepaliveAt >= 5000) {
+        //    用户右键隐藏期间不再打扰隐藏窗口。
+        if (!hidden && now - lastKeepaliveAt >= 5000) {
           lastKeepaliveAt = now;
           toWindow(wcId(ballWin), { t: 'ping' });
         }
         // ② 聋球检测：球窗口活着但它的心跳停更（球每 5s 写一次，20s 没写 = 控制通道已死
         //    或页面卡死，且自身的 45s 自愈没走通）→ 只能杀掉按保存位置重建。
         //    心跳 id 必须与当前球句柄匹配才判定，避免已被 die 的旧球残写误伤新球。
-        const hb = store.getHeartbeat();
+        //    用户主动隐藏时隐藏窗口可能被系统节流，绝不能因此重建把球弹出来。
         const hbMatches = !!(hb && hb.id && hb.role === 'ball' && String(hb.id) === String(wcId(ballWin)));
-        if (hbMatches && now >= wakeGraceUntil && (now - (hb.t || 0)) >= 20000 && now - lastRebuildAt >= 12000) {
+        if (!hidden && hbMatches && now >= wakeGraceUntil && (now - (hb.t || 0)) >= 20000 && now - lastRebuildAt >= 12000) {
           lastRebuildAt = now;
           closeBall();
-          setTimeout(() => { try { if (!alive(ballWin)) openBall(true); } catch (e) { /* ignore */ } }, 300);
+          setTimeout(() => { try { if (!alive(ballWin) && !ballHiddenByUser) openBall(true); } catch (e) { /* ignore */ } }, 300);
         }
       } else {
         const hb = store.getHeartbeat();
-        if (hb && hb.role === 'ball' && hb.id && !hb.closed && !hb.needsRestart &&
+        const hiddenHb = !!(hb && hb.role === 'ball' && hb.id && hb.hidden && !hb.closed &&
+          (now - (hb.t || 0)) < 60000 && now - lastOrphanDieAt >= 5000);
+        if (hiddenHb) {
+          // 主窗口重载后遇到上一个上下文隐藏的孤儿球：静默销毁并标记关闭，不要把它重新弹出来
+          lastOrphanDieAt = now;
+          try { toWindow(hb.id, { t: 'ctl', c: { t: 'die' } }); } catch (e) { /* ignore */ }
+          store.setHeartbeat({ id: null, role: 'ball', closed: true });
+        } else if (hb && hb.role === 'ball' && hb.id && !hb.closed && !hb.needsRestart &&
             (now - (hb.t || 0)) < HEARTBEAT_FRESH_MS && now - lastOrphanDieAt >= 5000) {
           // ③ 孤儿球认领：有球在正常写心跳，但本上下文没有它的句柄（主窗口重载/重建后，
           //    开机补偿又错过了 15s 新鲜期）。旧球的上行对着死掉的主窗口 id 全部石沉大海，
@@ -1193,7 +1204,7 @@ function startWatcher() {
               if (!ballWin && !(hb2 && hb2.closed)) openBall(true);
             } catch (e) { /* ignore */ }
           }, 600);
-        } else if (hb && hb.needsRestart && (now - (hb.t || 0)) < 60000) {
+        } else if (hb && hb.needsRestart && !ballHiddenByUser && (now - (hb.t || 0)) < 60000) {
           // ④ 兜底自愈：球自报 needsRestart 并关闭后（临时缓存是不经过坏通道的旁路），
           //    清标志并按保存的位置重建 —— 新窗口新握手，拖动/双击通道彻底恢复
           store.setHeartbeat({ id: null, role: 'ball', needsRestart: false });
@@ -1244,6 +1255,10 @@ function openBall(force) {
         store.setBallPos(clamped);
       }
     }
+    // 明确显示：清除隐藏标记并恢复置顶保活
+    ballHiddenByUser = false;
+    store.setHeartbeat({ id: wcId(ballWin), role: 'ball', hidden: false });
+    try { toWindow(wcId(ballWin), { t: 'ctl', c: { t: 'topmost', enabled: true } }); } catch (e) { /* ignore */ }
     showBallInactive(ballWin);
     if (!wasVisible) {
       try { toWindow(wcId(ballWin), { t: 'ctl', c: { t: 'wake' } }); } catch (e) { /* ignore */ }
@@ -1289,12 +1304,13 @@ function createBall(size) {
   let win = null;
   let shown = false;
   const reveal = () => {
-    if (!alive(win) || win !== ballWin) return;
+    if (!alive(win) || win !== ballWin || ballHiddenByUser) return;
     shown = true;
     lastBallBounds = { x: pos.x, y: pos.y, width: size, height: size };
-    store.setHeartbeat({ id: wcId(win), role: 'ball' });
+    store.setHeartbeat({ id: wcId(win), role: 'ball', hidden: false });
     ensureOpaqueWindow(win);
     showBallInactive(win);
+    try { toWindow(wcId(win), { t: 'ctl', c: { t: 'topmost', enabled: true } }); } catch (e) { /* ignore */ }
   };
   try {
     win = Z.createBrowserWindow(localUrl('windows/ball.html'), childOptions({
@@ -1315,12 +1331,12 @@ function createBall(size) {
   // 兜底：部分宿主版本或主视图立即隐藏时 createBrowserWindow 回调可能不触发，
   // 延迟检测窗口可见性，确保悬浮球不会停留在 show:false 隐藏态。
   setTimeout(() => {
-    if (!alive(win) || win !== ballWin) return;
+    if (!alive(win) || win !== ballWin || ballHiddenByUser) return;
     const visible = safe(() => (typeof win.isVisible === 'function' ? win.isVisible() : shown), shown);
     if (!shown || !visible) reveal();
   }, 180);
   setTimeout(() => {
-    if (!alive(win) || win !== ballWin) return;
+    if (!alive(win) || win !== ballWin || ballHiddenByUser) return;
     const visible = safe(() => (typeof win.isVisible === 'function' ? win.isVisible() : true), true);
     if (!visible) showBallInactive(win);
   }, 800);
@@ -1336,6 +1352,7 @@ function closeBall() {
   clearInterval(greetTimers.ball);
   const w = ballWin;
   ballWin = null;
+  ballHiddenByUser = false;
   menuOpen = false;
   // 清掉心跳：否则下次进入插件会以为桌上还有球
   store.setHeartbeat({ id: null, role: 'ball', closed: true });
@@ -1346,6 +1363,10 @@ function closeBall() {
 /** 右键隐藏：只隐藏窗口，不销毁；下次呼出面板（取决于设置）或手动点悬浮球按钮时恢复 */
 function hideBallWindow() {
   if (!alive(ballWin)) return;
+  ballHiddenByUser = true;
+  // 标记隐藏：watcher 不再把隐藏球当异常重建，球端停止置顶保活
+  store.setHeartbeat({ id: wcId(ballWin), role: 'ball', hidden: true });
+  try { toWindow(wcId(ballWin), { t: 'ctl', c: { t: 'topmost', enabled: false } }); } catch (e) { /* ignore */ }
   safe(() => {
     if (typeof ballWin.hide === 'function') ballWin.hide();
   });
@@ -1467,7 +1488,12 @@ onHostMsg((msg, senderId) => {
         if (alive(ballWin)) {
           ensureOpaqueWindow(ballWin);
           const visible = safe(() => (typeof ballWin.isVisible === 'function' ? ballWin.isVisible() : true), true);
-          if (!visible) showBallInactive(ballWin);
+          if (ballHiddenByUser) {
+            toWindow(senderId, { t: 'ctl', c: { t: 'topmost', enabled: false } });
+          } else {
+            if (!visible) showBallInactive(ballWin);
+            toWindow(senderId, { t: 'ctl', c: { t: 'topmost', enabled: true } });
+          }
           toWindow(senderId, { t: 'ctl', c: { t: 'settings', settings: s } });
         }
       }
@@ -1744,6 +1770,7 @@ if (IS_HOST) {
   const ackWaiters = new Map();
   let hbTimer = null;
   let localDrag = null;
+  let ballTopmostEnabled = true; // 主窗口右键隐藏时置 false，停止置顶保活
 
   // 与 ZTools createBrowserWindow 返回的同步代理使用同一接口。
   // 宿主主进程会校验调用者与窗口所属插件；只控制握手取得的本球窗口。
@@ -1804,6 +1831,10 @@ if (IS_HOST) {
     if (msg.t === 'ping') { toHost({ t: 'pong' }); return; }
     if (msg.t === 'ctl') {
       const c = msg.c || {};
+      if (c.t === 'topmost') {
+        ballTopmostEnabled = c.enabled !== false;
+        return;
+      }
       fireCtl(c);
       if (c.t === 'die') {
         if (hbTimer) clearInterval(hbTimer);
@@ -1889,7 +1920,7 @@ if (IS_HOST) {
   if (ROLE === 'ball') {
     // 置顶保活：部分宿主显示主窗口/其他置顶应用会把球压下去，定时重新声明最高置顶层级并 moveTop
     function assertBallOnTop() {
-      if (document.hidden) return;
+      if (!ballTopmostEnabled || document.hidden) return;
       try { selfWindowCall('setAlwaysOnTop', [true, 'screen-saver']); }
       catch (e) { try { selfWindowCall('setAlwaysOnTop', [true, 'floating']); } catch (e2) { /* ignore */ } }
       try { selfWindowCall('setVisibleOnAllWorkspaces', [true, { visibleOnFullScreen: true }]); } catch (e) { /* ignore */ }
@@ -1901,7 +1932,7 @@ if (IS_HOST) {
     window.addEventListener('focus', assertBallOnTop);
     window.addEventListener('blur', () => setTimeout(assertBallOnTop, 120));
     // 球一启动就写心跳，好让下次进入插件时知道桌上已经有球了
-    store.setHeartbeat({ id: safe(() => Z.getWebContentsId(), null), role: 'ball' });
+    store.setHeartbeat({ id: safe(() => Z.getWebContentsId(), null), role: 'ball', hidden: !ballTopmostEnabled });
     let lastHeartbeatAt = Date.now();
     hbTimer = setInterval(() => {
       const now = Date.now();
@@ -1912,14 +1943,16 @@ if (IS_HOST) {
         clearInterval(hbTimer);
         return;
       }
-      store.setHeartbeat({ id: safe(() => Z.getWebContentsId(), null), role: 'ball' });
+      // 保留 hidden 标记，主窗口重载后仍能识别这是被用户隐藏的球
+      const hiddenFlag = (cur && typeof cur.hidden === 'boolean') ? cur.hidden : !ballTopmostEnabled;
+      store.setHeartbeat({ id: safe(() => Z.getWebContentsId(), null), role: 'ball', hidden: hiddenFlag });
       // 存活探测：主窗口必须有回音（入站任意消息都会刷新 lastHostMsgAt）。
       // 45秒无回音且无法直接控制自身时，经临时缓存旁路自报 needsRestart。
       // 能自行拖动时保留球，双击另有直接唤起兜底，继续处理缓存指令。
       try { toHost({ t: 'ping' }); } catch (e) { /* ignore */ }
-      if ((Date.now() - lastHostMsgAt) > 45000 && !canMoveSelf()) {
+      if (ballTopmostEnabled && !document.hidden && (Date.now() - lastHostMsgAt) > 45000 && !canMoveSelf()) {
         try {
-          store.setHeartbeat({ id: safe(() => Z.getWebContentsId(), null), role: 'ball', needsRestart: true });
+          store.setHeartbeat({ id: safe(() => Z.getWebContentsId(), null), role: 'ball', needsRestart: true, hidden: !ballTopmostEnabled });
           if (typeof Z.showNotification === 'function') Z.showNotification('悬浮球连接中断，正在自动重启…');
         } catch (e) { /* ignore */ }
         clearInterval(hbTimer);
